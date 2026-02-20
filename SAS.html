@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SAS 焦虑自评量表（在线版）</title>
+  <style>
+:root{--fg:#111;--muted:#666;--bg:#fff;--card:#f6f6f6;--border:#e6e6e6;--accent:#111;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);}
+header{padding:20px 16px;border-bottom:1px solid var(--border);position:sticky;top:0;background:rgba(255,255,255,.9);backdrop-filter:saturate(180%) blur(10px);}
+h1{margin:0;font-size:18px;}
+main{max-width:860px;margin:0 auto;padding:16px;}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 14px;margin:12px 0;}
+.small{color:var(--muted);font-size:13px;line-height:1.5}
+.q{padding:12px 0;border-bottom:1px dashed var(--border);}
+.q:last-child{border-bottom:none}
+.q-title{font-size:15px;line-height:1.5;margin:0 0 8px 0;}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+label.opt{display:flex;gap:8px;align-items:center;justify-content:center;padding:10px 8px;border:1px solid var(--border);border-radius:12px;background:#fff;cursor:pointer;user-select:none;font-size:14px;min-height:44px;}
+label.opt:hover{border-color:#ccc}
+label.opt input{accent-color:var(--accent);}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+button{border:1px solid var(--border);background:#fff;border-radius:12px;padding:10px 14px;font-size:14px;cursor:pointer;min-height:44px;}
+button.primary{background:var(--fg);color:#fff;border-color:var(--fg);}
+button:disabled{opacity:.5;cursor:not-allowed}
+.result{display:none}
+.result h2{margin:0 0 8px 0;font-size:16px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:8px 10px;font-size:14px;align-items:start}
+.badge{display:inline-block;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:#fff;font-size:13px;}
+hr{border:none;border-top:1px solid var(--border);margin:12px 0}
+.footer{padding:18px 16px;color:var(--muted);font-size:12px;line-height:1.6;border-top:1px solid var(--border);}
+a{color:inherit}
+@media (max-width:560px){
+  .opts{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .kv{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+  <header>
+    <h1 id="scaleTitle">SAS 焦虑自评量表（在线版）</h1>
+    <div class="small" style="margin-top:6px" id="scaleSubtitle">请根据你近一周的感觉作答。选项顺序：从无 / 有时 / 经常 / 持续。填写完会自动计算结果（原始分与标准分）。</div>
+  </header>
+
+  <main>
+    <div class="card">
+      <div class="small">
+        <div><span class="badge">提示</span> 本量表仅用于自我了解与筛查参考，不等同于医学诊断。</div>
+        <div style="margin-top:6px">选项说明：从无=1，有时=2，经常=3，持续=4；标注“反向计分”的题目会自动反向计算。</div>
+        <div style="margin-top:6px"><a href="SDS.html">切换到另一个量表</a></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="progress" class="small">已完成：0/20</div>
+      <div id="app" style="margin-top:10px"></div>
+
+      <div class="actions">
+        <button class="primary" id="btnCalc" disabled>计算结果</button>
+        <button id="btnReset">清空重做</button>
+      </div>
+    </div>
+
+    <div class="card result" id="result">
+      <h2>测评结果</h2>
+      <div class="kv">
+        <div class="small">原始分</div><div><strong id="rawScore">-</strong></div>
+        <div class="small">标准分（原始分 × 1.25）</div><div><strong id="stdScore">-</strong></div>
+        <div class="small">等级</div><div><span id="level" class="badge">-</span></div>
+      </div>
+      <hr/>
+      <div class="small" id="desc"></div>
+      <hr/>
+      <div class="small">
+        如果你正处于非常难受的状态，或出现强烈的自伤/自杀念头：请优先联系身边可信赖的成年人、学校老师或当地紧急求助渠道，先把安全放在第一位。
+      </div>
+    </div>
+
+    <div class="footer">
+      © 2026 在线量表页面（本地静态版）。你可以把本文件上传到任意静态托管（如OSS、COS、GitHub Pages等）即可对外访问。
+    </div>
+  </main>
+
+  <script>
+  
+function clamp(n,min,max){return Math.max(min,Math.min(max,n));}
+
+function renderScale(cfg){
+  const app = document.getElementById('app');
+  document.getElementById('scaleTitle').textContent = cfg.title;
+  document.getElementById('scaleSubtitle').textContent = cfg.subtitle;
+
+  const reverseSet = new Set(cfg.reverseItems || []);
+  const items = cfg.items;
+
+  const frag = document.createDocumentFragment();
+  items.forEach((it, idx)=>{
+    const q = document.createElement('div');
+    q.className='q';
+    q.dataset.qid=it.id;
+
+    const p = document.createElement('p');
+    p.className='q-title';
+    p.innerHTML = `<strong>${idx+1}.</strong> ${escapeHtml(it.text)} ${reverseSet.has(it.id) ? '<span class="small">（反向计分）</span>' : ''}`;
+    q.appendChild(p);
+
+    const opts = document.createElement('div');
+    opts.className='opts';
+    cfg.options.forEach((op, opIdx)=>{
+      const lab = document.createElement('label');
+      lab.className='opt';
+      const input = document.createElement('input');
+      input.type='radio';
+      input.name='q'+it.id;
+      input.value=op.value;
+      input.addEventListener('change', ()=>{ updateProgress(cfg); });
+      lab.appendChild(input);
+      const span = document.createElement('span');
+      span.textContent = `${op.label}`;
+      lab.appendChild(span);
+      opts.appendChild(lab);
+    });
+    q.appendChild(opts);
+
+    frag.appendChild(q);
+  });
+  app.innerHTML='';
+  app.appendChild(frag);
+
+  updateProgress(cfg);
+}
+
+function escapeHtml(s){
+  return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#039;");
+}
+
+function getAnswers(cfg){
+  const ans = {};
+  cfg.items.forEach(it=>{
+    const el = document.querySelector(`input[name="q${it.id}"]:checked`);
+    if(el) ans[it.id] = parseInt(el.value,10);
+  });
+  return ans;
+}
+
+function updateProgress(cfg){
+  const ans = getAnswers(cfg);
+  const done = Object.keys(ans).length;
+  document.getElementById('progress').textContent = `已完成：${done}/${cfg.items.length}`;
+  document.getElementById('btnCalc').disabled = (done !== cfg.items.length);
+}
+
+function score(cfg){
+  const reverseSet = new Set(cfg.reverseItems || []);
+  const ans = getAnswers(cfg);
+  let raw = 0;
+  cfg.items.forEach(it=>{
+    const v = ans[it.id];
+    if(reverseSet.has(it.id)){
+      raw += (cfg.max + cfg.min - v); // e.g. 1..4 => 5 - v
+    }else{
+      raw += v;
+    }
+  });
+  const standard = Math.round(raw * cfg.multiplier);
+  return {raw, standard};
+}
+
+function interpret(cfg, standard){
+  // returns best match
+  for(const band of cfg.thresholds){
+    if(standard >= band.min && standard <= band.max) return band;
+  }
+  return cfg.thresholds[cfg.thresholds.length-1];
+}
+
+function onCalculate(cfg){
+  const {raw, standard} = score(cfg);
+  const band = interpret(cfg, standard);
+
+  document.getElementById('rawScore').textContent = raw;
+  document.getElementById('stdScore').textContent = standard;
+  document.getElementById('level').textContent = band.label;
+  document.getElementById('level').className = 'badge';
+  document.getElementById('desc').textContent = band.desc;
+
+  document.getElementById('result').style.display='block';
+  document.getElementById('result').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function onReset(cfg){
+  cfg.items.forEach(it=>{
+    document.querySelectorAll(`input[name="q${it.id}"]`).forEach(r=>r.checked=false);
+  });
+  document.getElementById('result').style.display='none';
+  updateProgress(cfg);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function wire(cfg){
+  document.getElementById('btnCalc').addEventListener('click', ()=>onCalculate(cfg));
+  document.getElementById('btnReset').addEventListener('click', ()=>onReset(cfg));
+}
+
+
+  const CFG = {"title": "SAS 焦虑自评量表（在线版）", "subtitle": "请根据你近一周的感觉作答。选项顺序：从无 / 有时 / 经常 / 持续。填写完会自动计算结果（原始分与标准分）。", "min": 1, "max": 4, "multiplier": 1.25, "options": [{"label": "从无", "value": 1}, {"label": "有时", "value": 2}, {"label": "经常", "value": 3}, {"label": "持续", "value": 4}], "reverseItems": [5, 9, 13, 17, 19], "items": [{"id": 1, "text": "我觉得比平时容易紧张和着急"}, {"id": 2, "text": "我无缘无故地感到害怕"}, {"id": 3, "text": "我容易心里烦乱或觉得惊恐"}, {"id": 4, "text": "我觉得我可能将要发疯"}, {"id": 5, "text": "我觉得一切都很好，也不会发生什么不幸"}, {"id": 6, "text": "我手脚发抖打颤"}, {"id": 7, "text": "我因为头痛、颈痛和背痛而苦恼"}, {"id": 8, "text": "我感觉容易衰弱和疲乏"}, {"id": 9, "text": "我觉得心平气和，并且容易安静坐着"}, {"id": 10, "text": "我觉得心跳得快"}, {"id": 11, "text": "我因为一阵阵头晕而苦恼"}, {"id": 12, "text": "我有晕倒发作，或觉得要晕倒似的"}, {"id": 13, "text": "我呼气吸气都感到很容易"}, {"id": 14, "text": "我手脚麻木和刺痛"}, {"id": 15, "text": "我因胃痛和消化不良而苦恼"}, {"id": 16, "text": "我常常要小便"}, {"id": 17, "text": "我的手常常是干燥温暖的"}, {"id": 18, "text": "我脸发红"}, {"id": 19, "text": "我容易入睡并且一夜睡得很好"}, {"id": 20, "text": "我做恶梦"}], "thresholds": [{"min": 0, "max": 49, "label": "正常范围", "desc": "结果落在一般人群常见范围内。若你仍感到持续紧张或躯体不适，建议排查作息与压力源，必要时寻求专业支持。"}, {"min": 50, "max": 59, "label": "轻度焦虑倾向", "desc": "存在一定焦虑相关体验。建议减少咖啡因/熬夜，安排规律运动与放松练习；若影响学习/生活，考虑寻求帮助。"}, {"min": 60, "max": 69, "label": "中度焦虑倾向", "desc": "焦虑体验较明显，可能伴随躯体不适。建议尽快与专业人员沟通，进行系统的压力管理与干预。"}, {"min": 70, "max": 999, "label": "重度焦虑倾向", "desc": "焦虑体验很突出，建议尽快寻求专业帮助与支持。若出现无法控制的恐慌或强烈求助需要，请立刻联系身边可信赖的成年人或当地紧急求助渠道。"}]};
+  renderScale(CFG);
+  wire(CFG);
+  </script>
+</body>
+</html>
